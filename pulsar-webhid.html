@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pulsar X2 V3 Web Driver (unofficial)</title>
+<meta name="claude:search" content="Unofficial browser web driver for the Pulsar X2 V3 gaming mouse using WebHID. Set lift-off distance, DPI light effect (off, steady, breath) and brightness, with read-back buttons and a raw HID explorer. Similar to a mouse configuration web driver.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f4f4f6;--bd:#d8d8de;--ac:#6d4aff;--ok:#12805c;--er:#c4302b;--wr:#9a5b00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15151a;--fg:#ececf1;--mut:#9a9aa6;--card:#1f1f27;--bd:#33333f;--ac:#9a82ff;--ok:#3ecf9b;--er:#ff7a74;--wr:#f0b45a}}
+:root[data-theme="dark"]{--bg:#15151a;--fg:#ececf1;--mut:#9a9aa6;--card:#1f1f27;--bd:#33333f;--ac:#9a82ff;--ok:#3ecf9b;--er:#ff7a74;--wr:#f0b45a}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--fg);font:15px/1.5 system-ui,sans-serif;padding:16px;max-width:760px;margin-inline:auto}
+html{min-height:100%;background:radial-gradient(900px 520px at 12% -8%,rgba(109,74,255,.20),transparent 60%),radial-gradient(760px 520px at 100% 6%,rgba(0,184,255,.13),transparent 60%),linear-gradient(var(--bg),var(--bg));background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(rgba(128,128,160,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(128,128,160,.08) 1px,transparent 1px);background-size:32px 32px;-webkit-mask-image:linear-gradient(#000,transparent 85%);mask-image:linear-gradient(#000,transparent 85%)}
+h1{font-size:20px;margin:0 0 4px}p,.n{color:var(--mut);margin:4px 0 10px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin:12px 0}
+h2{font-size:13px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+button,input,select{font:inherit;padding:7px 12px;border-radius:7px;border:1px solid var(--bd);background:var(--bg);color:var(--fg)}
+button{cursor:pointer;background:var(--ac);color:#fff;border-color:transparent}button.s{background:var(--bg);color:var(--fg);border-color:var(--bd)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tag{font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid var(--bd)}.exp{color:var(--wr);border-color:var(--wr)}.ver{color:var(--ok);border-color:var(--ok)}
+pre{font:12px/1.5 ui-monospace,monospace;background:var(--bg);border:1px solid var(--bd);border-radius:7px;padding:10px;max-height:260px;overflow:auto;margin:6px 0;white-space:pre-wrap;word-break:break-all}
+input.hex{flex:1;min-width:180px;font-family:ui-monospace,monospace}.er{color:var(--er)}.ok{color:var(--ok)}
+</style>
+</head>
+<body>
+<h1>Pulsar X2 V3 Web Driver <span class="tag exp">unofficial</span></h1>
+<p>Built from USB captures of Pulsar Fusion. Chrome/Edge desktop only. Close Fusion first if the mouse won't open. Settings may not be saved to the mouse's onboard memory.</p>
+<div id="support" class="er"></div>
+
+<div class="card"><h2>Connect</h2>
+<div class="row"><button id="conn">Select mouse…</button><button class="s" id="known">Reuse permitted</button><span id="st" class="n"></span></div></div>
+
+<div class="card"><h2>Lift-off distance <span class="tag ver">decoded</span></h2>
+<div class="row"><select id="lod"><option value="7">0.7 mm</option><option value="10">1.0 mm</option><option value="20" selected>2.0 mm</option></select><button id="lodset">Apply</button><button class="s" id="lodget">Read</button></div>
+</div>
+
+<div class="card"><h2>DPI light effect <span class="tag ver">decoded</span></h2>
+<div class="row"><select id="fx"><option value="0">Off</option><option value="1">Steady</option><option value="2" selected>Breath</option></select>
+<label class="n" id="xxl">breath speed (right = faster) <input id="xx" type="range" min="0" max="100" value="50" style="width:120px"> <input id="xxv" type="number" min="0" max="100" value="50" style="width:70px"></label><button id="fxset">Apply effect</button><button class="s" id="fxget">Read</button></div>
+<div class="row"><input id="br" type="range" min="0" max="255" value="255" style="flex:1"><input id="brv" type="number" min="0" max="255" value="255" style="width:80px"><button id="brset">Apply brightness</button><button class="s" id="brget">Read</button></div>
+</div>
+
+<div class="card"><h2>Polling rate <span class="tag ver">decoded</span></h2>
+<div class="row"><select id="poll"><option value="1">125 Hz</option><option value="2">250 Hz</option><option value="4">500 Hz</option><option value="8" selected>1000 Hz</option><option value="16">2000 Hz</option><option value="32">4000 Hz</option><option value="64">8000 Hz</option></select><button id="pollset">Apply</button><button class="s" id="pollget">Read</button></div>
+</div>
+
+<details class="card" open><summary style="cursor:pointer;font-weight:600">Log</summary><div class="row"><button class="s" id="clr">Clear</button><button class="s" id="cp">Copy</button></div><pre id="log"></pre></details>
+
+<details class="card"><summary>Raw HID explorer</summary>
+<pre id="info">No device.</pre>
+<div class="row"><select id="dev"></select><select id="kind"><option value="out">Output report</option><option value="feat">Send feature</option><option value="get">Get feature</option></select><input id="rid" type="number" value="0" style="width:80px"></div>
+<div class="row"><input class="hex" id="hex" placeholder="payload hex"><button id="send">Go</button></div></details>
+
+<script>
+const $=id=>document.getElementById(id),devs=[],sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hx=u=>[...new Uint8Array(u.buffer||u)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
+const parse=s=>new Uint8Array((s.match(/[0-9a-f]{1,2}/gi)||[]).map(h=>parseInt(h,16)));
+function log(t,c){const l=$('log'),d=document.createElement('div');if(c)d.className=c;d.textContent=new Date().toISOString().slice(11,23)+'  '+t;l.appendChild(d);l.scrollTop=l.scrollHeight}
+if(!('hid' in navigator))$('support').textContent='WebHID is not available. Use desktop Chrome or Edge, in its own tab.';
+function refresh(){
+  $('dev').innerHTML=devs.map((d,i)=>`<option value="${i}">${d.productName} · iface ${i}</option>`).join('');
+  $('info').textContent=devs.map((d,i)=>`#${i} ${d.productName} VID 0x${d.vendorId.toString(16)} PID 0x${d.productId.toString(16)}\n`+d.collections.map(c=>`  page 0x${c.usagePage.toString(16)} usage 0x${c.usage.toString(16)} in[${c.inputReports.map(r=>r.reportId)}] out[${c.outputReports.map(r=>r.reportId)}] feat[${c.featureReports.map(r=>r.reportId)}]`).join('\n')).join('\n')||'No device.';
+  $('st').textContent=target()?'connected':'';
+}
+async function add(list){for(const d of list){if(devs.includes(d))continue;
+  try{if(!d.opened)await d.open()}catch(e){log('open failed: '+e.message,'er');continue}
+  d.addEventListener('inputreport',e=>{if($('log').childElementCount<400)log(`IN id=${e.reportId} ${hx(e.data)}`)});devs.push(d)}refresh()}
+const target=()=>devs.find(d=>d.collections.some(c=>c.usagePage>=0xff00&&c.featureReports.some(r=>r.reportId===0)))||null;
+$('conn').onclick=async()=>{try{await add(await navigator.hid.requestDevice({filters:[{vendorId:0x3710}]}))}catch(e){log(e.message,'er')}};
+$('known').onclick=async()=>{try{await add(await navigator.hid.getDevices())}catch(e){log(e.message,'er')}};
+async function cmd(bytes){
+  const d=target();if(!d){log('No vendor interface found. Select the mouse, close Fusion, and check the explorer.','er');return null}
+  const p=new Uint8Array(64);bytes.forEach((b,i)=>p[1+i]=b);
+  let s=0;for(let i=0;i<62;i++)s+=p[i];p[62]=s&255;p[63]=(s>>8)&255;
+  try{await d.sendFeatureReport(0,p);
+    for(let i=0;i<80;i++){await sleep(10);const v=new Uint8Array((await d.receiveFeatureReport(0)).buffer);if(v[0]===1)return v}
+    log('no completion reply','er')}catch(e){log('command failed: '+e.message,'er')}return null}
+const show=v=>hx(v.slice(1,14));
+async function run(name,bytes){log(name+' → '+hx(bytes));const v=await cmd(bytes);if(v)log('reply '+show(v),'ok');return v}
+$('lodset').onclick=()=>run('lift-off',[7,2,3,0,0,1,2,+$('lod').value]);
+$('lodget').onclick=async()=>{const v=await run('read lift-off',[7,0x82,3]);if(v)log('lift-off ≈ '+(v[8]/10).toFixed(1)+' mm','ok')};
+$('fxset').onclick=()=>run('effect',[3,4,0x0f,0,0,1,1,+$('fx').value,0,0,$('fx').value==='2'?100-$('xx').value:0]);
+$('fxget').onclick=()=>run('read effect',[3,0x84,0x0f]);
+function link(s,t,max){s.oninput=()=>t.value=s.value;t.oninput=()=>{s.value=Math.max(0,Math.min(max,Math.round(+t.value||0)))};t.onchange=()=>{t.value=s.value}}
+link($('br'),$('brv'),255);
+link($('xx'),$('xxv'),100);
+$('fx').onchange=()=>$('xxl').style.display=$('fx').value==='2'?'':'none';$('fx').onchange();
+$('brset').onclick=()=>run('brightness',[3,3,3,0,0,1,1,+$('br').value]);
+$('brget').onclick=()=>run('read brightness',[3,0x83,3]);
+$('pollset').onclick=()=>run('polling',[1,9,2,0,0,1,+$('poll').value]);
+const HZ={1:125,2:250,4:500,8:1000,16:2000,32:4000,64:8000};
+$('pollget').onclick=async()=>{const v=await run('read polling',[1,0x89,2]);if(v)log('polling = '+(HZ[v[7]]||'unknown ('+v[7]+')')+' Hz','ok')};
+$('send').onclick=async()=>{const d=devs[+$('dev').value];if(!d)return;const id=+$('rid').value,k=$('kind').value,p=parse($('hex').value);
+  try{if(k==='out'){await d.sendReport(id,p);log('OUT '+hx(p))}else if(k==='feat'){await d.sendFeatureReport(id,p);log('FEAT '+hx(p))}else log('GET '+hx(await d.receiveFeatureReport(id)),'ok')}catch(e){log(e.message,'er')}};
+$('clr').onclick=()=>$('log').textContent='';
+$('cp').onclick=()=>navigator.clipboard.writeText($('log').innerText).catch(()=>{});
+if('hid' in navigator){navigator.hid.addEventListener('disconnect',e=>{const i=devs.indexOf(e.device);if(i>=0)devs.splice(i,1);log('disconnected','er');refresh()});navigator.hid.getDevices().then(add).catch(()=>{})}
+</script>
+</body>
+</html>
