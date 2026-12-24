@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulsar X2 v3 settings</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:#101319;color:#edf1f7}
+*{box-sizing:border-box}
+body{max-width:900px;margin:0 auto;padding:28px 18px 56px}
+h1{font-size:26px;line-height:1.2;margin:0}
+h2{font-size:18px;margin:0 0 10px}
+p{color:#aab3c2;margin:7px 0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit;background:#202631;border:1px solid #3a4555;border-radius:8px;padding:9px 12px}
+button{cursor:pointer}button:hover{border-color:#8fa5c2}button[aria-pressed=true]{background:#286be2;border-color:#286be2;color:white}
+button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
+.status{margin-top:14px;padding:11px 14px;border:1px solid #303a48;border-radius:10px;background:#171c24;color:#c9d3e0}
+#battery{color:#eaf0f7;font-weight:650}
+fieldset{border:0;padding:0;margin:0;min-width:0}fieldset:disabled{opacity:.62}
+.profile{margin-top:18px;display:flex;align-items:center;gap:12px}
+.profile label{font-weight:650}.profile select{min-width:150px}
+section{background:#171c24;border:1px solid #303a48;border-radius:12px;padding:18px;margin-top:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid #29313d;padding:12px 0}
+.row:first-of-type{border-top:0}.row label{font-weight:600}
+.controls{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}
+input[type=number]{width:118px;text-align:right}
+input[type=range]{appearance:none;width:220px;height:6px;padding:0;border:0;border-radius:99px;background:#384252}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:#286be2;border:2px solid #edf1f7}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#286be2;border:2px solid #edf1f7}
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.note{font-size:12px;color:#9ca7b8}
+@media(max-width:560px){body{padding:18px 12px 40px}.row{align-items:flex-start;flex-direction:column}.controls{justify-content:flex-start}.profile{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<header class="top">
+  <div><h1>Pulsar X2 v3 settings</h1><p>WebHID controls for the mouse and 8K receiver.</p></div>
+  <button id="connect" type="button">Connect mouse</button>
+</header>
+<div class="status" role="status"><span id="status">Use Chrome or Edge. Close Pulsar Fusion before connecting.</span><span id="battery"></span></div>
+<fieldset id="ui" disabled>
+  <div class="profile"><label for="profile">Profile</label><select id="profile"></select><span class="note">Changing profile applies it on the mouse.</span></div>
+  <div id="sections"></div>
+</fieldset>
+<script>
+function packet(cat,cmd,data,len=data.length){
+  const b=new Uint8Array(64);
+  b.set([0,cat,cmd,len]);b.set(data,6);
+  const sum=b.slice(0,62).reduce((a,v)=>a+v,0);
+  b[62]=sum&255;b[63]=sum>>8;
+  return b;
+}
+let dev=null,queue=Promise.resolve(),profile=1,profileIds=[1],batteryLevel=null;
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const say=text=>{$('status').textContent=text};
+async function xfer(cat,cmd,data=[],len=data.length){
+  const run=async()=>{
+    if(!dev||!dev.opened)throw Error('Connect to the mouse first');
+    await dev.sendFeatureReport(0,packet(cat,cmd,data,len));
+    for(let i=0;i<25;i++){
+      await sleep(20);
+      const value=await dev.receiveFeatureReport(0);
+      const r=new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+      for(const o of [0,1]){
+        if(r[o+1]!==cat||r[o+2]!==cmd)continue;
+        if(r[o]===1)return r.slice(o+6);
+        if(r[o]===2&&cat===3&&cmd<0x80&&i>=4)return r.slice(o+6);
+        if(r[o]!==0&&r[o]!==2)throw Error('Mouse rejected command (status '+r[o]+')');
+      }
+    }
+    throw Error('No matching reply. Wake the mouse and try again');
+  };
+  const current=queue.then(run);
+  queue=current.catch(()=>{});
+  return current;
+}
+function el(tag,props={},...children){
+  const node=Object.assign(document.createElement(tag),props);
+  node.append(...children);
+  return node;
+}
+function addSection(title){
+  const section=el('section',{},el('h2',{textContent:title}));
+  $('sections').append(section);
+  return section;
+}
+async function apply(fn){
+  try{say('Saving setting…');await fn();say('Setting saved')}
+  catch(error){say('Could not save: '+error.message+'. Reconnect to reload the mouse values.')}
+}
+function choice(parent,label,options,value,set){
+  const row=el('div',{className:'row'});
+  row.append(el('label',{textContent:label}));
+  const controls=el('div',{className:'controls'});
+  for(const [text,val] of options){
+    const button=el('button',{type:'button',textContent:String(text)});
+    button.setAttribute('aria-pressed',String(val===value));
+    button.onclick=()=>apply(async()=>{
+      await set(val);
+      for(const other of controls.querySelectorAll('button'))other.setAttribute('aria-pressed',String(other===button));
+    });
+    controls.append(button);
+  }
+  row.append(controls);parent.append(row);
+}
+function number(parent,label,value,min,max,step,set){
+  const input=el('input',{type:'number',value:String(value),min:String(min),max:String(max),step:String(step)});
+  input.onchange=()=>{
+    const next=Math.min(max,Math.max(min,Math.round(Number(input.value)/step)*step));
+    input.value=String(next);
+    apply(()=>set(next));
+  };
+  const row=el('div',{className:'row'},el('label',{textContent:label}),el('div',{className:'controls'},input));
+  parent.append(row);
+}
+function rangeNumber(parent,label,value,min,max,step,set,reverse=false){
+  const slider=el('input',{type:'range',value:String(value),min:String(min),max:String(max),step:String(step)});
+  if(reverse)slider.style.transform='scaleX(-1)';
+  const input=el('input',{type:'number',value:String(value),min:String(min),max:String(max),step:String(step)});
+  const sync=next=>{slider.value=String(next);input.value=String(next);const fill=(reverse?(max-next):(next-min))*100/(max-min);slider.style.background='linear-gradient(to right,#286be2 0%,#286be2 '+fill+'%,#384252 '+fill+'%,#384252 100%)'};
+  sync(value);
+  slider.oninput=()=>{sync(Number(slider.value))};
+  slider.onchange=()=>{const next=Number(slider.value);apply(()=>set(next))};
+  input.onchange=()=>{const next=Math.min(max,Math.max(min,Math.round(Number(input.value)/step)*step));sync(next);apply(()=>set(next))};
+  const row=el('div',{className:'row'},el('label',{textContent:label}),el('div',{className:'controls'},slider,input));
+  parent.append(row);
+}
+async function readProfiles(){
+  const list=await xfer(2,0x82,[],16);
+  const count=Math.min(8,list[0]||0);
+  const ids=Array.from(list.slice(1,1+count)).filter(id=>id>0);
+  const current=(await xfer(2,0x86,[],1))[0];
+  profileIds=ids.length?ids:[current||1];
+  profile=profileIds.includes(current)?current:profileIds[0];
+  const select=$('profile');select.replaceChildren();
+  for(const id of profileIds)select.append(el('option',{value:String(id),textContent:'Profile '+id}));
+  select.value=String(profile);
+}
+async function loadSettings(){
+  $('sections').replaceChildren();
+  say('Reading settings…');$('battery').textContent='';
+  const skipped=[];
+  const part=async(name,fn)=>{try{await fn()}catch(error){skipped.push(name)}};
+
+  await part('battery',async()=>{
+    const response=await xfer(8,0x81,[],1);
+    batteryLevel=response[0];
+    $('battery').textContent=' · Battery '+(batteryLevel<=100?batteryLevel+'%':'unknown');
+  });
+
+  await part('DPI',async()=>{
+    const table=await xfer(5,0x84,[profile],3+3*6);
+    const count=Math.max(1,Math.min(6,table[2]||1));
+    const active=await xfer(5,0x81,[profile],2);
+    let current=Math.max(1,Math.min(count,active[1]||1));
+    const dpi=Array.from({length:6},(_,i)=>{
+      const at=4+i*5;
+      const x=(table[at]|table[at+1]<<8)||800;
+      const y=(table[at+2]|table[at+3]<<8)||800;
+      return [x,y];
+    });
+    const save=()=>xfer(5,4,[profile,current,count,...dpi.slice(0,count).flatMap((point,i)=>[i+1,point[0]&255,point[0]>>8,point[1]&255,point[1]>>8])]);
+    const section=addSection('DPI');
+    const box=el('div');
+    const draw=()=>{
+      box.replaceChildren();
+      choice(box,'Number of stages',[1,2,3,4,5,6].map(n=>[n,n]),count,async next=>{
+        const old=count;count=next;
+        if(current>count)current=count;
+        try{await save()}catch(error){count=old;throw error}
+        draw();
+      });
+      choice(box,'Active stage',Array.from({length:count},(_,i)=>[String(i+1),i+1]),current,async next=>{
+        await xfer(5,1,[profile,next]);current=next;
+      });
+      for(let i=0;i<count;i++){
+        number(box,'Stage '+(i+1)+' DPI (X and Y)',dpi[i][0],50,32000,10,async next=>{dpi[i]=[next,next];await save()});
+      }
+    };
+    draw();section.append(box);
+  });
+
+  const performance=addSection('Performance');
+  await part('polling rate',async()=>{
+    const value=(await xfer(1,0x89,[],2))[1];
+    const rates=[[125,1],[250,2],[500,4],[1000,8],[2000,16],[4000,32],[8000,64]].slice(0,dev.productId===0x3402?4:7);
+    choice(performance,'Polling rate (Hz)',rates,value,next=>xfer(1,9,[profile,next]));
+  });
+  await part('lift-off distance',async()=>{
+    const value=(await xfer(7,0x82,[profile],3))[2];
+    choice(performance,'Lift-off distance',[['0.7 mm',7],['1 mm',10],['2 mm',20]],value,next=>xfer(7,2,[profile,2,next]));
+  });
+  await part('debounce',async()=>{
+    const value=(await xfer(4,0x83,[],3))[1];
+    number(performance,'Debounce (ms)',value,0,15,1,next=>xfer(4,3,[profile,next,0]));
+  });
+  for(const [label,command] of [['Motion sync',5],['Ripple control',3],['Angle snapping',4]]){
+    await part(label,async()=>{
+      const value=(await xfer(7,0x80|command,[],2))[1];
+      choice(performance,label,[['Off',0],['On',1]],value,next=>xfer(7,command,[profile,next]));
+    });
+  }
+
+  await part('DPI light',async()=>{
+    const effectData=await xfer(3,0x84,[profile,1],15);
+    const brightnessData=await xfer(3,0x83,[profile,1],3);
+    let mode=effectData[2],speed=effectData[5],brightness=brightnessData[2]||255;
+    const section=addSection('DPI light');
+    const setEffect=()=>xfer(3,4,[profile,1,mode,0,0,speed],15);
+    const setBrightness=value=>xfer(3,3,[profile,1,value]);
+    choice(section,'Effect',[['Off',0],['Steady',1],['Breath',2]],brightnessData[2]?mode:0,async next=>{
+      mode=next;
+      if(!next){await setBrightness(0);return}
+      await setEffect();await setBrightness(brightness);
+    });
+    rangeNumber(section,'Brightness',brightness,1,255,1,async next=>{brightness=next;await setBrightness(next)});
+    rangeNumber(section,'Breath speed (0 is fastest)',speed,0,100,1,async next=>{speed=next;await setEffect()},true);
+  });
+
+  const power=addSection('Power');
+  await part('sleep time',async()=>{
+    const data=await xfer(8,0x85,[profile],3);
+    number(power,'Sleep after (seconds)',data[1]|data[2]<<8,30,900,30,next=>xfer(8,5,[profile,next&255,next>>8]));
+  });
+  await part('low power level',async()=>{
+    const value=(await xfer(8,0x88,[profile],2))[1];
+    number(power,'Low power below (%)',value,5,100,5,next=>xfer(8,8,[profile,next]));
+  });
+
+  $('ui').disabled=false;
+  say('Connected: '+(dev.productName||'Pulsar X2 v3')+(dev.productId===0x3402?' · USB':' · 8K receiver')+(skipped.length?'. Could not read: '+skipped.join(', '):''));
+}
+$('profile').onchange=async()=>{
+  const next=Number($('profile').value);
+  try{
+    say('Switching profile…');
+    await xfer(2,6,[next]);
+    profile=next;
+    await loadSettings();
+  }catch(error){say('Could not switch profile: '+error.message)}
+};
+$('connect').onclick=async()=>{
+  if(!navigator.hid){say('This browser does not provide WebHID. Open this page in Chrome or Edge.');return}
+  $('ui').disabled=true;$('sections').replaceChildren();$('battery').textContent='';
+  try{
+    const chosen=await navigator.hid.requestDevice({filters:[{vendorId:0x3710}]});
+    if(!chosen.length){say('No mouse selected');return}
+    if(dev&&dev.opened)await dev.close();
+    const productId=chosen[0].productId;
+    const all=[...new Set([...chosen,...(await navigator.hid.getDevices()).filter(item=>item.vendorId===0x3710&&item.productId===productId)])];
+    const failures=[];
+    dev=null;
+    for(const candidate of all){
+      try{
+        if(!candidate.opened)await candidate.open();
+        dev=candidate;
+        await xfer(8,0x81,[],1);
+        await readProfiles();
+        await loadSettings();
+        return;
+      }catch(error){
+        failures.push((candidate.productName||'HID interface')+': '+error.message);
+        if(candidate.opened)await candidate.close();
+        dev=null;
+      }
+    }
+    say('No settings interface answered. Choose the X2 v3 interface with feature reports. '+failures.join(' · '));
+  }catch(error){say('Could not connect: '+error.message)}
+};
+navigator.hid?.addEventListener('disconnect',event=>{
+  if(event.device===dev){
+    $('ui').disabled=true;$('battery').textContent='';say('Mouse disconnected');
+    dev=null;
+  }
+});
+</script>
+<script>
+(()=>{const canvas=document.getElementById('stars'),ctx=canvas.getContext('2d');if(!ctx)return;let w=0,h=0,stars=[],frame=0;const reduced=false;
+function resize(){const scale=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);ctx.setTransform(scale,0,0,scale,0,0);const count=Math.max(55,Math.round(w*h/10500));stars=Array.from({length:count},()=>({x:Math.random()*w,y:Math.random()*h,r:.45+Math.random()*1.25,phase:Math.random()*6.28,speed:.012+Math.random()*.025,vx:(Math.random()-.5)*.12,vy:(Math.random()-.5)*.12}))}
+function draw(){ctx.clearRect(0,0,w,h);for(const s of stars){if(!reduced){s.x+=s.vx;s.y+=s.vy;if(s.x<0)s.x=w;if(s.x>w)s.x=0;if(s.y<0)s.y=h;if(s.y>h)s.y=0}const glow=reduced ? 0.65 : 0.35+.65*(.5+.5*Math.sin(frame*s.speed+s.phase));ctx.globalAlpha=glow;ctx.fillStyle='#dceaff';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();if(glow>.88&&s.r>1.25){ctx.strokeStyle='rgba(150,190,255,.35)';ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(s.x-s.r*2.8,s.y);ctx.lineTo(s.x+s.r*2.8,s.y);ctx.moveTo(s.x,s.y-s.r*2.8);ctx.lineTo(s.x,s.y+s.r*2.8);ctx.stroke()}}ctx.globalAlpha=1;if(!reduced){frame++;requestAnimationFrame(draw)}}
+addEventListener('resize',resize);resize();draw()})();
+</script>
+</body>
+</html>
